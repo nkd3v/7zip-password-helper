@@ -64,6 +64,22 @@ When 7-Zip asks for a password, the helper's window appears next to the prompt:
 
 The most recently used password is always offered first.
 
+### Windows Hello
+
+Before a saved password is filled in or shown, the helper asks for
+**Windows Hello** (face, fingerprint or PIN), the same prompt Windows uses
+elsewhere. This is on by default.
+
+After Windows Hello confirms it is you, it is not asked again for a while.
+Choose how long under **Don't ask again for**: every time, 1, 5 (the default),
+15 or 30 minutes, 1 or 4 hours, or until you lock or sign out of Windows.
+Locking or signing out always ends this period, whatever you chose.
+
+Turning Windows Hello off, or choosing a longer period, asks for Windows Hello
+first, so someone else at your PC cannot simply switch it off. If Windows
+Hello is not set up for your account (Settings > Accounts > Sign-in options),
+saved passwords are used without it, as in earlier versions.
+
 Click the tray icon (or the Start menu shortcut) to open the main window:
 
 | Option | What it does |
@@ -73,6 +89,8 @@ Click the tray icon (or the Start menu shortcut) to open the main window:
 | Run as administrator | See below. Off by default. |
 | Check for updates automatically | Checks GitHub about once a day. On by default. |
 | Press 7-Zip's OK button after filling | On by default. |
+| Ask for Windows Hello before using or showing a saved password | On by default. See above. |
+| Don't ask again for | How long after a Windows Hello check it is not asked again. 5 minutes by default. |
 | Check for updates | Checks now and offers to update. |
 | Exit helper | Stops the helper until you start it again. |
 

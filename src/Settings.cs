@@ -14,6 +14,15 @@ internal sealed class Settings
     [DataMember] public bool AutoCheckUpdates { get; set; }
     [DataMember] public bool SubmitAfterFill { get; set; }
 
+    /// <summary>Ask for Windows Hello before a saved password is filled in or shown.</summary>
+    [DataMember] public bool RequireWindowsHello { get; set; }
+
+    /// <summary>
+    /// Minutes after a successful Windows Hello check during which it is not asked
+    /// again. 0 = every time; -1 = until Windows is locked or signed out.
+    /// </summary>
+    [DataMember] public int HelloGraceMinutes { get; set; }
+
     /// <summary>True when the elevated sign-in task exists (it can only be read back as admin).</summary>
     [DataMember] public bool AdminTaskInstalled { get; set; }
 
@@ -32,6 +41,8 @@ internal sealed class Settings
         RunAsAdmin = false;
         AutoCheckUpdates = true;
         SubmitAfterFill = true;
+        RequireWindowsHello = true;
+        HelloGraceMinutes = 5;
     }
 
     public static string FilePath => Path.Combine(AppInfo.DataDir, "settings.json");

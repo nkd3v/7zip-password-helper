@@ -142,11 +142,13 @@ internal sealed class TrayApp : ApplicationContext
 
     public PasswordStore Store { get; } = new PasswordStore();
     public Settings Settings { get; }
+    public HelloGate Hello { get; }
 
     public TrayApp(Mutex mutex, Settings settings, StartMode mode, bool elevationDeclined)
     {
         _mutex = mutex;
         Settings = settings;
+        Hello = new HelloGate(settings);
         _ui.CreateControl(); // gives us a handle for marshalling onto the UI thread
 
         _tray = new NotifyIcon
@@ -247,7 +249,7 @@ internal sealed class TrayApp : ApplicationContext
             _offer.Close();
         }
         _pendingUpdate = null; // a balloon click should not start an update mid-prompt
-        _offer = new OfferForm(Store, Settings, dialog, () => SetRunAsAdmin(true));
+        _offer = new OfferForm(Store, Settings, Hello, dialog, () => SetRunAsAdmin(true));
         _offer.FormClosed += (_, _) => _offer = null;
         _offer.Show();
     }
@@ -403,6 +405,7 @@ internal sealed class TrayApp : ApplicationContext
         _exiting = true;
         _watcher.Dispose();
         _updateTimer.Dispose();
+        Hello.Dispose();
         _offer?.Close();
         _main?.Close();
         _tray.Visible = false;

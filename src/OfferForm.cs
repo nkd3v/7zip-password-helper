@@ -15,6 +15,7 @@ internal sealed class OfferForm : Form
 {
     private readonly PasswordStore _store;
     private readonly Settings _settings;
+    private readonly HelloGate _hello;
     private readonly IntPtr _dialog;
     private readonly Action _enableAdmin;
     private readonly ListBox _list = new ListBox();
@@ -24,10 +25,11 @@ internal sealed class OfferForm : Form
 
     public IntPtr Dialog => _dialog;
 
-    public OfferForm(PasswordStore store, Settings settings, IntPtr dialog, Action enableAdmin)
+    public OfferForm(PasswordStore store, Settings settings, HelloGate hello, IntPtr dialog, Action enableAdmin)
     {
         _store = store;
         _settings = settings;
+        _hello = hello;
         _dialog = dialog;
         _enableAdmin = enableAdmin;
 
@@ -138,10 +140,12 @@ internal sealed class OfferForm : Form
         Location = new Point(x, y);
     }
 
-    private void Fill(int index)
+    private async void Fill(int index)
     {
         if (index < 0 || index >= _ranked.Count) return;
         var entry = _ranked[index];
+        if (!await _hello.EnsureAsync(this, $"Use the saved 7-Zip password \"{entry.Label}\"")) return;
+        if (IsDisposed) return;
         if (FillSecret(entry.Secret)) _store.MarkUsed(entry);
     }
 

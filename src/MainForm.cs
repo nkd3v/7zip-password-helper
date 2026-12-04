@@ -18,6 +18,9 @@ internal sealed class MainForm : Form
     private readonly CheckBox _runAsAdmin = new CheckBox();
     private readonly CheckBox _autoUpdate = new CheckBox();
     private readonly CheckBox _pressOk = new CheckBox();
+    private readonly CheckBox _requireHello = new CheckBox();
+    private readonly ComboBox _helloGrace = new ComboBox();
+    private readonly Label _helloNote = Ui.Note("");
     private readonly Label _status = new Label();
     private bool _loading;
 
@@ -29,8 +32,8 @@ internal sealed class MainForm : Form
         Ui.Style(this);
         Text = AppInfo.DisplayName;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(560, 600);
-        MinimumSize = new Size(520, 560);
+        ClientSize = new Size(560, 690);
+        MinimumSize = new Size(520, 650);
 
         var root = new TableLayoutPanel
         {
@@ -62,7 +65,7 @@ internal sealed class MainForm : Form
         PerformLayout();
 
         _app.Store.Changed += RefreshList;
-        Load += (_, _) => { RefreshList(); RefreshOptions(); };
+        Load += (_, _) => { RefreshList(); RefreshOptions(); RefreshHelloAvailability(); };
         FormClosed += (_, _) => _app.Store.Changed -= RefreshList;
     }
 
@@ -160,10 +163,12 @@ internal sealed class MainForm : Form
             _app.Store.Remove(e);
     }
 
-    private void RevealSelected()
+    private async void RevealSelected()
     {
         var e = Selected;
         if (e == null) return;
+        if (!await _app.Hello.EnsureAsync(this, $"Show the saved 7-Zip password \"{e.Label}\"")) return;
+        if (IsDisposed) return;
         using var f = new Form();
         Ui.Style(f);
         f.Text = e.Label;
@@ -265,8 +270,85 @@ internal sealed class MainForm : Form
         flow.Controls.Add(adminNote);
         flow.Controls.Add(_autoUpdate);
         flow.Controls.Add(_pressOk);
+        BuildHelloOptions(flow);
         group.Controls.Add(flow);
         return group;
+    }
+
+    private void BuildHelloOptions(FlowLayoutPanel flow)
+    {
+        _requireHello.Text = "Ask for Windows Hello before using or showing a saved password";
+        _requireHello.AutoSize = true;
+        _requireHello.CheckedChanged += (_, _) => ChangeHelloSetting();
+
+        var row = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Margin = new Padding(17, 0, 3, 0),
+        };
+        var label = new Label
+        {
+            Text = "Don't ask again for:",
+            AutoSize = true,
+            Margin = new Padding(3, 6, 3, 3),
+        };
+        _helloGrace.DropDownStyle = ComboBoxStyle.DropDownList;
+        _helloGrace.Width = 240;
+        foreach (var c in HelloGate.GraceChoices) _helloGrace.Items.Add(c.Text);
+        _helloGrace.SelectedIndexChanged += (_, _) => ChangeHelloSetting();
+        row.Controls.Add(label);
+        row.Controls.Add(_helloGrace);
+
+        _helloNote.Text = "After Windows Hello confirms it is you, it is not asked again for this long. " +
+                          "Locking or signing out of Windows always ends this period.";
+
+        flow.Controls.Add(_requireHello);
+        flow.Controls.Add(row);
+        flow.Controls.Add(_helloNote);
+    }
+
+    private static int GraceIndex(int minutes)
+    {
+        int i = Array.FindIndex(HelloGate.GraceChoices, c => c.Minutes == minutes);
+        return i >= 0 ? i : Array.FindIndex(HelloGate.GraceChoices, c => c.Minutes == 5);
+    }
+
+    private async void ChangeHelloSetting()
+    {
+        if (_loading) return;
+        var s = _app.Settings;
+        bool require = _requireHello.Checked;
+        int minutes = _helloGrace.SelectedIndex >= 0 ? HelloGate.GraceChoices[_helloGrace.SelectedIndex].Minutes : s.HelloGraceMinutes;
+        if (require == s.RequireWindowsHello && minutes == s.HelloGraceMinutes) return;
+        _helloGrace.Enabled = require;
+
+        // Weakening the protection needs Windows Hello itself, so someone else at
+        // the PC cannot simply switch it off. Making it stricter does not.
+        bool weaker = (!require && s.RequireWindowsHello) ||
+                      (require && Weight(minutes) > Weight(s.HelloGraceMinutes));
+        if (weaker && s.RequireWindowsHello &&
+            !await _app.Hello.EnsureAsync(this, "Change the Windows Hello setting of 7-Zip Password Helper", always: true))
+        {
+            RefreshOptions();
+            return;
+        }
+
+        s.RequireWindowsHello = require;
+        s.HelloGraceMinutes = minutes;
+        s.Save();
+        if (!weaker) _app.Hello.Reset();
+        RefreshOptions();
+    }
+
+    // Longer grace = weaker; "until lock" (-1) is the longest.
+    private static int Weight(int minutes) => minutes < 0 ? int.MaxValue : minutes;
+
+    private async void RefreshHelloAvailability()
+    {
+        string text = await HelloGate.DescribeAvailabilityAsync();
+        if (IsDisposed || text.Length == 0) return;
+        _helloNote.Text = text;
     }
 
     public void RefreshOptions()
@@ -278,6 +360,9 @@ internal sealed class MainForm : Form
         _runAsAdmin.Checked = s.RunAsAdmin;
         _autoUpdate.Checked = s.AutoCheckUpdates;
         _pressOk.Checked = s.SubmitAfterFill;
+        _requireHello.Checked = s.RequireWindowsHello;
+        _helloGrace.SelectedIndex = GraceIndex(s.HelloGraceMinutes);
+        _helloGrace.Enabled = s.RequireWindowsHello;
         _loading = false;
 
         _status.Text = $"Version {AppInfo.VersionText} · " +
