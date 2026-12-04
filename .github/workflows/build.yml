@@ -1,0 +1,59 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish as a release, for example 1.0.1. Leave empty to only build."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $v = "$env:INPUT_VERSION".Trim()
+          if ($v -and $v -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 1.2.3, got '$v'." }
+          if (-not $v) { $v = ([xml](Get-Content src/SevenZipPasswordHelper.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "release=$([bool]"$env:INPUT_VERSION".Trim())".ToLower() >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        shell: pwsh
+        run: dotnet build src -c Release -p:Version=${{ steps.version.outputs.version }}
+
+      - name: Collect the exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src/bin/Release/net48/SevenZipPasswordHelper.exe dist/
+          Get-FileHash dist/SevenZipPasswordHelper.exe -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SevenZipPasswordHelper-${{ steps.version.outputs.version }}
+          path: dist/SevenZipPasswordHelper.exe
+
+      - name: Publish release
+        if: steps.version.outputs.release == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$env:VERSION" dist/SevenZipPasswordHelper.exe `
+            --title "v$env:VERSION" --generate-notes --target "$env:GITHUB_SHA"
