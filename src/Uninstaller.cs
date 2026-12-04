@@ -53,19 +53,21 @@ internal static class Uninstaller
             try { Directory.Delete(AppInfo.DataDir, recursive: true); } catch { /* ignore */ }
         }
 
-        // The program folder holds this running exe, so delete it a moment after we exit.
+        Ui.Info(null, $"{AppInfo.DisplayName} has been removed.");
+
+        // The program folder holds this running exe, so delete it once we have
+        // exited: retry every second for up to 30 seconds.
         if (Directory.Exists(AppInfo.InstallDir))
         {
+            string dir = AppInfo.InstallDir;
             Process.Start(new ProcessStartInfo("cmd.exe",
-                $"/d /c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{AppInfo.InstallDir}\"")
+                $"/d /c for /l %i in (1,1,30) do (ping -n 2 127.0.0.1 >nul & rmdir /s /q \"{dir}\" 2>nul & if not exist \"{dir}\" exit)")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
             });
         }
-
-        Ui.Info(null, $"{AppInfo.DisplayName} has been removed.");
         return 0;
     }
 }

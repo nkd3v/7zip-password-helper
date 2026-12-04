@@ -151,7 +151,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = Ui.AppIcon(16),
+            Icon = Ui.AppIcon(SystemInformation.SmallIconSize.Width),
             Text = AppInfo.DisplayName + (AppInfo.IsElevated ? " (administrator)" : ""),
             Visible = true,
             ContextMenuStrip = BuildMenu(),
