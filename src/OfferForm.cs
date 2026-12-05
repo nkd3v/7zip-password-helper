@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace SevenZipPasswordHelper;
@@ -21,6 +23,8 @@ internal sealed class OfferForm : Form
     private readonly ListBox _list = new ListBox();
     private readonly CheckBox _pressOk = new CheckBox();
     private readonly Timer _watch = new Timer { Interval = 400 };
+    private readonly Label _header = new Label();
+    private const string DefaultHeader = "Click a saved password to fill it in:";
     private List<PasswordEntry> _ranked = new List<PasswordEntry>();
 
     public IntPtr Dialog => _dialog;
@@ -42,14 +46,11 @@ internal sealed class OfferForm : Form
         TopMost = true;
         ClientSize = new Size(280, 250);
 
-        var header = new Label
-        {
-            Text = "Click a saved password to fill it in:",
-            Dock = DockStyle.Top,
-            AutoSize = false,
-            Height = 26,
-            Padding = new Padding(6, 6, 6, 0),
-        };
+        _header.Text = DefaultHeader;
+        _header.Dock = DockStyle.Top;
+        _header.AutoSize = false;
+        _header.Height = 40;
+        _header.Padding = new Padding(6, 6, 6, 0);
 
         _list.Dock = DockStyle.Fill;
         _list.IntegralHeight = false;
@@ -85,7 +86,7 @@ internal sealed class OfferForm : Form
         buttons.Controls.Add(newButton);
 
         Controls.Add(_list);
-        Controls.Add(header);
+        Controls.Add(_header);
         Controls.Add(_pressOk);
         Controls.Add(buttons);
         ResumeLayout(false);
@@ -93,7 +94,7 @@ internal sealed class OfferForm : Form
         _store.Changed += Populate;
         // Close automatically once 7-Zip's prompt is gone (filled, typed or cancelled).
         _watch.Tick += (_, _) => { if (!Native.IsWindow(_dialog) || !Native.IsWindowVisible(_dialog)) Close(); };
-        Load += (_, _) => { Populate(); PlaceBesideDialog(); _watch.Start(); };
+        Load += (_, _) => { Populate(); PlaceBesideDialog(); _watch.Start(); AutoTry(); };
         FormClosed += (_, _) => { _watch.Dispose(); _store.Changed -= Populate; };
     }
 
@@ -122,8 +123,18 @@ internal sealed class OfferForm : Form
         }
         bool selected = (e.State & DrawItemState.Selected) != 0;
         string text = _ranked[e.Index].Label;
+        int tagWidth = 0;
+        if (_ranked[e.Index].AutoTry)
+        {
+            const string tag = "auto";
+            tagWidth = TextRenderer.MeasureText(tag, Font).Width + 6;
+            TextRenderer.DrawText(e.Graphics, tag, Font,
+                new Rectangle(e.Bounds.Right - tagWidth, e.Bounds.Y, tagWidth, e.Bounds.Height),
+                selected ? SystemColors.HighlightText : SystemColors.GrayText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
         TextRenderer.DrawText(e.Graphics, text, Font,
-            new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height),
+            new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4 - tagWidth, e.Bounds.Height),
             selected ? SystemColors.HighlightText : SystemColors.ControlText,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
@@ -147,6 +158,66 @@ internal sealed class OfferForm : Form
         if (!await _hello.EnsureAsync(this, $"Use the saved 7-Zip password \"{entry.Label}\"")) return;
         if (IsDisposed) return;
         if (FillSecret(entry.Secret)) _store.MarkUsed(entry);
+    }
+
+    /// <summary>
+    /// Checks the passwords ticked for "auto try" against the archive with
+    /// 7z.exe in the background, and fills in the one that fits.
+    /// </summary>
+    private async void AutoTry()
+    {
+        var candidates = _store.AutoTryCandidates();
+        if (candidates.Count == 0) return;
+
+        _header.Text = "Checking your auto-try passwords…";
+        if (!await _hello.EnsureAsync(this, "Try your saved 7-Zip passwords automatically"))
+        {
+            if (!IsDisposed) _header.Text = DefaultHeader;
+            return;
+        }
+        if (IsDisposed || !Native.IsWindow(_dialog)) return;
+
+        Native.GetWindowThreadProcessId(_dialog, out uint pid);
+        string? guiPath = Native.GetProcessPath(pid);
+        string? exe = PasswordTester.ConsoleExeFor(guiPath);
+        var archives = exe == null
+            ? new List<string>()
+            : await Task.Run(() => ArchiveFinder.FindOpenArchives(pid, Path.GetDirectoryName(guiPath) ?? ""));
+
+        foreach (string archive in archives)
+        {
+            bool archiveWrong = true;
+            foreach (var entry in candidates)
+            {
+                if (IsDisposed || !Native.IsWindow(_dialog)) return;
+                _header.Text = $"Trying \"{entry.Label}\" on {Path.GetFileName(archive)}…";
+                var result = await PasswordTester.TestAsync(exe!, archive, entry.Secret);
+                if (IsDisposed || !Native.IsWindow(_dialog)) return;
+                if (result == TestResult.Correct)
+                {
+                    Log.Write("Auto try: a saved password fits " + Path.GetFileName(archive));
+                    if (FillSecret(entry.Secret)) _store.MarkUsed(entry);
+                    return;
+                }
+                if (result != TestResult.Wrong) archiveWrong = false;
+            }
+            if (archiveWrong)
+            {
+                // The archive was readable and none of the ticked passwords fit.
+                _header.Text = "None of your auto-try passwords fit this archive. Click another or use New password…";
+                return;
+            }
+        }
+        if (IsDisposed) return;
+
+        // The archive could not be checked (for example 7-Zip runs as administrator).
+        // With one ticked password, just try it; with several, let the user choose.
+        if (candidates.Count == 1)
+        {
+            if (FillSecret(candidates[0].Secret)) _store.MarkUsed(candidates[0]);
+            return;
+        }
+        _header.Text = "Could not check the archive in the background. Click a password to fill it in:";
     }
 
     private void NewPassword()

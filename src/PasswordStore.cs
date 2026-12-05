@@ -18,6 +18,13 @@ public sealed class PasswordEntry
     [DataMember] public int UseCount { get; set; }
     [DataMember] public DateTime? LastUsedUtc { get; set; }
     [DataMember] public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Try this password automatically when 7-Zip asks for one. Ticked passwords
+    /// are checked against the archive in the background and the one that fits
+    /// is filled in.
+    /// </summary>
+    [DataMember] public bool AutoTry { get; set; }
 }
 
 /// <summary>
@@ -74,6 +81,16 @@ public sealed class PasswordStore
         entry.Label = label.Trim();
         Save();
     }
+
+    public void SetAutoTry(PasswordEntry entry, bool on)
+    {
+        if (entry.AutoTry == on) return;
+        entry.AutoTry = on;
+        Save();
+    }
+
+    /// <summary>Passwords ticked for automatic trying, best candidates first.</summary>
+    public List<PasswordEntry> AutoTryCandidates() => Ranked().Where(e => e.AutoTry).ToList();
 
     public void Remove(PasswordEntry entry)
     {

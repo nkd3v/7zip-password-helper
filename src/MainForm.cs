@@ -23,6 +23,7 @@ internal sealed class MainForm : Form
     private readonly Label _helloNote = Ui.Note("");
     private readonly Label _status = new Label();
     private bool _loading;
+    private bool _listLoading;
 
     public MainForm(TrayApp app)
     {
@@ -80,11 +81,19 @@ internal sealed class MainForm : Form
         _list.FullRowSelect = true;
         _list.MultiSelect = false;
         _list.HideSelection = false;
-        _list.Columns.Add("Label", 220);
+        _list.CheckBoxes = true;
+        _list.Columns.Add("Auto try · Label", 220);
         _list.Columns.Add("Times used", 80);
         _list.Columns.Add("Last used", 130);
         _list.DoubleClick += (_, _) => RenameSelected();
         _list.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) RemoveSelected(); };
+        _list.ItemChecked += (_, e) =>
+        {
+            if (_listLoading || e.Item.Tag is not PasswordEntry entry) return;
+            // RefreshList (from Changed) rebuilds the list, so run after this event.
+            bool on = e.Item.Checked;
+            BeginInvoke(new Action(() => _app.Store.SetAutoTry(entry, on)));
+        };
 
         var buttons = new FlowLayoutPanel
         {
@@ -106,7 +115,9 @@ internal sealed class MainForm : Form
             ForeColor = SystemColors.GrayText,
             Padding = new Padding(0, 6, 0, 0),
             Text = "When 7-Zip asks for a password, these are offered beside the prompt, most recently " +
-                   "used first. Passwords are encrypted with your Windows account and stay on this PC.",
+                   "used first. Tick a password to try it automatically: the helper checks the ticked " +
+                   "passwords against the archive in the background and fills in the one that fits. " +
+                   "Passwords are encrypted with your Windows account and stay on this PC.",
         };
 
         group.Controls.Add(_list);
@@ -125,16 +136,19 @@ internal sealed class MainForm : Form
     private void RefreshList()
     {
         if (InvokeRequired) { BeginInvoke(new Action(RefreshList)); return; }
+        var selected = Selected;
+        _listLoading = true;
         _list.BeginUpdate();
         _list.Items.Clear();
         foreach (var e in _app.Store.Ranked())
         {
-            var item = new ListViewItem(e.Label) { Tag = e };
+            var item = new ListViewItem(e.Label) { Tag = e, Checked = e.AutoTry, Selected = e == selected };
             item.SubItems.Add(e.UseCount.ToString());
             item.SubItems.Add(e.LastUsedUtc is DateTime t ? t.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "never");
             _list.Items.Add(item);
         }
         _list.EndUpdate();
+        _listLoading = false;
     }
 
     private PasswordEntry? Selected =>

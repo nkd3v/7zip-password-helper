@@ -64,6 +64,30 @@ When 7-Zip asks for a password, the helper's window appears next to the prompt:
 
 The most recently used password is always offered first.
 
+### Auto try
+
+Tick the box in front of a saved password (in the main window's
+**Saved passwords** list) to try it automatically. When 7-Zip asks for a
+password, the helper:
+
+1. finds the archive that 7-Zip has open,
+2. checks each ticked password against it in the background with 7-Zip's own
+   `7z.exe` (from the same folder as the 7-Zip that asked, so
+   7-Zip-Zstandard archives work too), most recently used first,
+3. fills in the one that fits (and presses OK if that option is on).
+
+7-Zip itself only gets the right password, so you never see a
+"Wrong password?" error from a wrong guess. The check lists the archive and
+tests its smallest encrypted file, so it is quick even for large archives.
+The password is passed to `7z.exe` on its standard input, never on the
+command line. Ticked passwords are marked *auto* in the window beside the
+prompt.
+
+If none of the ticked passwords fit, the window says so and you can pick
+another one as usual. If the archive cannot be checked (for example 7-Zip
+runs as administrator and the helper does not), a single ticked password is
+simply filled in; with several, you choose.
+
 ### Windows Hello
 
 Before a saved password is filled in or shown, the helper asks for
@@ -84,7 +108,7 @@ Click the tray icon (or the Start menu shortcut) to open the main window:
 
 | Option | What it does |
 | --- | --- |
-| Saved passwords | Add, rename, show or remove saved passwords. |
+| Saved passwords | Add, rename, show or remove saved passwords. Tick a password to try it automatically (see *Auto try*). |
 | Start automatically when I sign in | On by default. |
 | Run as administrator | See below. Off by default. |
 | Check for updates automatically | Checks GitHub about once a day. On by default. |
